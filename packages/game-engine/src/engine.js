@@ -45,7 +45,8 @@ export function isPowerCard(card) {
 
 export function startGame(players, config = {}, random = Math.random) {
   const resolvedConfig = { ...DEFAULT_CONFIG, ...config };
-  const deck = shuffle(createDeck(), random);
+  const deckCards = players.length > 4 ? [...createDeck(), ...createDeck()] : createDeck();
+  const deck = shuffle(deckCards, random);
   const hands = players.map(() => []);
   for (let round = 0; round < 4; round += 1) {
     for (const hand of hands) hand.push(deck.pop());
@@ -106,7 +107,19 @@ export function canPlayCard(state, index, card) {
     return true;
   }
   if (card.rank === "J") return true;
-  if (card.rank === "LION") return true;
+  if (card.rank === "LION") {
+    const lionFamily = card.lionColor;
+    if (lionFamily === "red") {
+      if (state.requiredFamily) return state.requiredFamily === "red";
+      if (state.requestedSuit) return SUIT_MAP[state.requestedSuit]?.family === "red";
+      return SUIT_MAP[state.referenceCard?.suit]?.family === "red";
+    }
+    if (lionFamily === "black") {
+      if (state.requiredFamily) return state.requiredFamily === "black";
+      if (state.requestedSuit) return SUIT_MAP[state.requestedSuit]?.family === "black";
+      return SUIT_MAP[state.referenceCard?.suit]?.family === "black";
+    }
+  }
   if (state.requiredFamily) return SUIT_MAP[card.suit]?.family === state.requiredFamily;
   if (card.suit === state.requestedSuit) return true;
   return card.rank === state.referenceCard.rank;
@@ -230,9 +243,11 @@ export function playCards(state, index, indexes, commandSuit = null) {
 }
 
 export function replenishStock(state) {
-  if (state.stock.length) return;
-  const recycle = state.discard.length ? state.discard : state.underCards;
-  if (recycle.length) state.stock = shuffle(recycle.splice(0));
+  if (state.stock.length !== 0) return;
+  const recycle = [...state.discard, ...state.underCards];
+  state.discard = [];
+  state.underCards = [];
+  if (recycle.length) state.stock = shuffle(recycle);
 }
 
 export function drawCard(state, index = state.currentIndex) {

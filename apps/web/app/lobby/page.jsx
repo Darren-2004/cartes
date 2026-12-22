@@ -8,6 +8,7 @@ import MatchSummary from "../../components/game/MatchSummary";
 import ReplayViewer from "../../components/game/ReplayViewer";
 import { connectSocket, getMyUserId } from "../../lib/socketClient";
 import { canPlayCard } from "../../lib/engineClient";
+import { chooseAIMove } from "@check/game-engine/ai";
 
 const SUIT_LABELS = {
   clubs: "Trèfle ♣",
@@ -35,6 +36,7 @@ function LobbyContent() {
   const [attackStacking, setAttackStacking] = useState(true);
   const [twoWild, setTwoWild] = useState(true);
   const [bestOf, setBestOf] = useState(3);
+  const [maxPlayers, setMaxPlayers] = useState(4);
 
   // In-game UI states
   const [selected, setSelected] = useState([]);
@@ -47,6 +49,8 @@ function LobbyContent() {
   const [activeEmote, setActiveEmote] = useState(null);
   const [roundEndInfo, setRoundEndInfo] = useState(null);
   const [replayHistory, setReplayHistory] = useState(null);
+  const [recommendedIds, setRecommendedIds] = useState([]);
+  const [hintText, setHintText] = useState("");
 
   const socketRef = useRef(null);
   const autoJoinedRef = useRef(false);
@@ -102,7 +106,7 @@ function LobbyContent() {
       };
       const onEmote = ({ playerId, emote }) => {
         const sender = room?.players?.find((p) => p.id === playerId)?.name || "";
-        setActiveEmote({ emote, senderName: sender });
+        setActiveEmote({ playerId, emote, senderName: sender });
       };
       const onPenalty = ({ targetPlayerId, amount }) => {
         showToast(`Un joueur a oublié d'annoncer et pioche ${amount} cartes.`, 2200);
@@ -158,7 +162,8 @@ function LobbyContent() {
       {
         name: trimmed,
         visibility: "private",
-        settings: { turnTimerSeconds, sevenPenalty, lionPenalty, attackStacking, twoWild, bestOf },
+        maxPlayers,
+        settings: { turnTimerSeconds, sevenPenalty, lionPenalty, attackStacking, twoWild, bestOf, maxPlayers },
       },
       (r) => {
         if (r?.ok) {
@@ -314,6 +319,7 @@ function LobbyContent() {
         <Table
           state={displayState}
           myIndex={myIndex}
+          myId={myId}
           playableIds={playableIds}
           selected={selected}
           invalidIndex={invalidIndex}
@@ -331,6 +337,21 @@ function LobbyContent() {
           activeEmote={activeEmote}
           stockShake={stockShake}
           turnDeadline={gameView.turnDeadline || null}
+          socket={s}
+          roomCode={room?.code}
+          recommendedIds={recommendedIds}
+          onAdvice={() => {
+            const move = chooseAIMove(displayState, myIndex);
+            if (!move) {
+              setHintText("Aucune carte jouable : piochez.");
+              setRecommendedIds([]);
+            } else {
+              const ids = move.indexes.map((index) => displayState.hands?.[myIndex]?.[index]?.id).filter(Boolean);
+              setRecommendedIds(ids);
+              setHintText(ids.length ? "Conseil : jouez la carte mise en évidence." : "Piochez.");
+            }
+          }}
+          hintText={hintText}
           onClearEmote={() => setActiveEmote(null)}
           onSelectCard={handleSelectCard}
           onClearSelection={() => setSelected([])}
@@ -446,6 +467,21 @@ function LobbyContent() {
                   step={5}
                   value={turnTimerSeconds}
                   onChange={(e) => setTurnTimerSeconds(Number(e.target.value))}
+                  style={{ width: "100%" }}
+                />
+              </div>
+
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: "block", fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
+                  Nombre de joueurs : {maxPlayers}
+                </label>
+                <input
+                  type="range"
+                  min={2}
+                  max={8}
+                  step={1}
+                  value={maxPlayers}
+                  onChange={(e) => setMaxPlayers(Number(e.target.value))}
                   style={{ width: "100%" }}
                 />
               </div>
@@ -611,7 +647,7 @@ function LobbyContent() {
             </button>
 
             <div style={{ maxWidth: 400, margin: "0 auto 24px", textAlign: "left" }}>
-              {[0, 1, 2, 3].map((seat) => {
+              {Array.from({ length: room.settings?.maxPlayers || 4 }, (_, seat) => {
                 const p = room.players[seat];
                 return (
                   <div

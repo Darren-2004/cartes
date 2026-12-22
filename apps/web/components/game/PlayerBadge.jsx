@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
+import EmoteBubble from "./EmoteBubble";
 
-export default function PlayerBadge({ player = {}, isTurn = false, cardCount = 0, stats = null, canCatch = false, onCatch }) {
+export default function PlayerBadge({ player = {}, isTurn = false, cardCount = 0, stats = null, canCatch = false, onCatch, speaking = false, emote = null, onClearEmote }) {
   const [showStats, setShowStats] = useState(false);
   const fanCount = Math.min(cardCount, 8);
 
@@ -23,7 +24,7 @@ export default function PlayerBadge({ player = {}, isTurn = false, cardCount = 0
         }}
       >
         <div
-          className={isTurn ? "pulse-turn" : ""}
+          className={`${isTurn ? "pulse-turn" : ""} ${speaking ? "speaking-pulse" : ""}`}
           style={{
             position: "relative",
             width: 40,
@@ -57,13 +58,13 @@ export default function PlayerBadge({ player = {}, isTurn = false, cardCount = 0
         </div>
 
         {!player.spectating && fanCount > 0 && (
-          <div style={{ display: "flex", justifyContent: "center", height: 18 }}>
+          <div style={{ display: "flex", justifyContent: "center", height: 36 }}>
             {Array.from({ length: fanCount }).map((_, i) => (
               <span
                 key={i}
                 style={{
-                  width: 12,
-                  height: 18,
+                  width: 24,
+                  height: 36,
                   borderRadius: 2,
                   background: "var(--color-bg-mid)",
                   border: "1px solid var(--color-gold-light)",
@@ -99,8 +100,12 @@ export default function PlayerBadge({ player = {}, isTurn = false, cardCount = 0
             fontWeight: 700,
           }}
         >
-          Contre ! (+2)
+          Signaler
         </button>
+      )}
+
+      {emote && (
+        <EmoteBubble emote={emote.emote} senderName={emote.senderName} onDone={onClearEmote} anchored />
       )}
 
       {showStats && (

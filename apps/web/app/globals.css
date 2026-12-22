@@ -220,6 +220,15 @@ footer {
   animation: pulseTurn 1.8s infinite;
 }
 
+.speaking-pulse {
+  animation: speakingPulse 700ms infinite;
+  box-shadow: 0 0 0 4px rgba(34,197,94,.35);
+}
+
+@keyframes speakingPulse {
+  50% { transform: scale(1.08); box-shadow: 0 0 0 8px rgba(34,197,94,.12); }
+}
+
 .pulse-last-card {
   animation: pulseTurn 1.2s infinite;
 }
@@ -228,6 +237,11 @@ footer {
   from {
     opacity: 0;
     transform: translate(var(--deal-origin-x, 0px), -120px) rotate(14deg) scale(0.7);
+  }
+
+  @keyframes cardSlideToTable {
+    0% { transform: translateY(0) scale(1); opacity: 1; }
+    100% { transform: translateY(-38vh) scale(.72); opacity: .15; }
   }
   to {
     opacity: 1;

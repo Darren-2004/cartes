@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ConfirmModal from "../ConfirmModal";
 import Hand from "./Hand";
 import StockPile from "./StockPile";
@@ -7,13 +7,14 @@ import DiscardPile from "./DiscardPile";
 import PlayerBadge from "./PlayerBadge";
 import LastCardButton from "./LastCardButton";
 import EmoteBar from "./EmoteBar";
-import EmoteBubble from "./EmoteBubble";
 import SuitPicker from "./SuitPicker";
 import PowerCardEffect from "./PowerCardEffect";
+import EmoteBubble from "./EmoteBubble";
 
 export default function Table({
   state,
   myIndex = 0,
+  myId = null,
   playableIds = [],
   selected = [],
   invalidIndex = null,
@@ -39,6 +40,11 @@ export default function Table({
   onQuit,
   stockShake = false,
   turnDeadline = null,
+  socket = null,
+  roomCode = null,
+  recommendedIds = [],
+  onAdvice,
+  hintText = "",
 }) {
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -46,6 +52,77 @@ export default function Table({
   const [soundOn, setSoundOn] = useState(true);
   const [musicOn, setMusicOn] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(null);
+  const [activeSpeakerId, setActiveSpeakerId] = useState(null);
+  const [voiceCountdown, setVoiceCountdown] = useState(0);
+  const [voiceError, setVoiceError] = useState("");
+  const recorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const voiceTimerRef = useRef(null);
+  const tickRef = useRef(null);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onSpeaking = ({ playerId, speaking }) => setActiveSpeakerId(speaking ? playerId : null);
+    const onChunk = async ({ chunk, mimeType }) => {
+      if (!chunk) return;
+      const binary = atob(chunk);
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: mimeType || "audio/webm" }));
+      const audio = new Audio(url);
+      audio.play().catch(() => {});
+      audio.onended = () => URL.revokeObjectURL(url);
+    };
+    socket.on("voice:speaking", onSpeaking);
+    socket.on("voice:chunk", onChunk);
+    return () => {
+      socket.off("voice:speaking", onSpeaking);
+      socket.off("voice:chunk", onChunk);
+    };
+  }, [socket]);
+
+  async function stopVoice() {
+    if (recorderRef.current?.state !== "inactive") recorderRef.current?.stop();
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    clearInterval(voiceTimerRef.current);
+    setVoiceCountdown(0);
+    socket?.emit("voice:stop", { code: roomCode });
+  }
+
+  async function startVoice() {
+    if (!socket || !roomCode || activeSpeakerId) return;
+    setVoiceError("");
+    socket.emit("voice:start", { code: roomCode }, async (result) => {
+      if (!result?.ok) {
+        setVoiceError(result?.error || "Micro indisponible.");
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = stream;
+        const recorder = new MediaRecorder(stream, MediaRecorder.isTypeSupported("audio/webm") ? { mimeType: "audio/webm" } : undefined);
+        recorderRef.current = recorder;
+        recorder.ondataavailable = async (event) => {
+          if (!event.data?.size) return;
+          const bytes = new Uint8Array(await event.data.arrayBuffer());
+          let binary = "";
+          bytes.forEach((value) => { binary += String.fromCharCode(value); });
+          socket.emit("voice:chunk", { code: roomCode, chunk: btoa(binary), mimeType: event.data.type || "audio/webm" });
+        };
+        recorder.start(250);
+        let elapsed = 0;
+        setVoiceCountdown(10);
+        voiceTimerRef.current = setInterval(() => {
+          elapsed += 1;
+          setVoiceCountdown(Math.max(0, 10 - elapsed));
+          if (elapsed >= 10) stopVoice();
+        }, 1000);
+      } catch (error) {
+        setVoiceError(error?.message || "Autorisation microphone refusée.");
+        socket.emit("voice:stop", { code: roomCode });
+      }
+    });
+  }
 
   useEffect(() => {
     if (!turnDeadline || state?.gameOver) {
@@ -65,6 +142,25 @@ export default function Table({
   const myHand = Array.isArray(state?.hands?.[myIndex]) ? state.hands[myIndex] : [];
   const isMyTurn = state?.currentIndex === myIndex && !state?.gameOver && !players[myIndex]?.spectating;
   const isSpectating = Boolean(players[myIndex]?.spectating);
+  useEffect(() => {
+    if (!isMyTurn || !soundOn || remainingSeconds == null || remainingSeconds <= 0 || remainingSeconds >= 10) {
+      tickRef.current = null;
+      return;
+    }
+    if (tickRef.current === remainingSeconds) return;
+    tickRef.current = remainingSeconds;
+    try {
+      const context = new (window.AudioContext || window.webkitAudioContext)();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.frequency.value = 880;
+      gain.gain.value = 0.035;
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.045);
+      oscillator.onended = () => context.close();
+    } catch {}
+  }, [remainingSeconds, isMyTurn, soundOn]);
   const announcedSet = new Set(
     Array.isArray(state?.lastCardAnnounced)
       ? state.lastCardAnnounced
@@ -184,6 +280,9 @@ export default function Table({
             cardCount={cardCount}
             stats={state?.playerStats?.[idx]}
             canCatch={canCatch}
+            speaking={activeSpeakerId === player?.id}
+            emote={activeEmote?.playerId === player?.id ? activeEmote : null}
+            onClearEmote={onClearEmote}
             onCatch={() => onCatchMissed?.(idx, player)}
           />
         ))}
@@ -246,6 +345,9 @@ export default function Table({
 
       {/* ZONE 4: Player's hand */}
       <section style={{ position: "relative", paddingInline: 8 }}>
+        {activeEmote?.playerId === myId && (
+          <EmoteBubble emote={activeEmote.emote} senderName={activeEmote.senderName} onDone={onClearEmote} anchored />
+        )}
         <LastCardButton
           visible={!isSpectating && myHand.length === 1 && !announcedSet.has(myIndex)}
           onClick={onAnnounceLastCard}
@@ -254,6 +356,7 @@ export default function Table({
           <Hand
             cards={myHand}
             playableIds={isMyTurn ? playableIds : []}
+            recommendedIds={recommendedIds}
             selected={selected}
             invalidIndex={invalidIndex}
             onSelect={onSelectCard}
@@ -349,17 +452,28 @@ export default function Table({
         )}
 
         {onEmote && <EmoteBar onEmote={onEmote} />}
+        {isMyTurn && (
+          <button type="button" onClick={onAdvice} style={{ height: 44, padding: "0 12px" }}>Conseil</button>
+        )}
+        <button
+          type="button"
+          disabled={Boolean(activeSpeakerId && activeSpeakerId !== myId)}
+          onPointerDown={startVoice}
+          onPointerUp={stopVoice}
+          onPointerLeave={stopVoice}
+          onPointerCancel={stopVoice}
+          style={{ height: 44, padding: "0 12px", touchAction: "none" }}
+        >
+          {voiceCountdown ? `🎙 ${voiceCountdown}s` : "🎙 Parler"}
+        </button>
+        {(hintText || voiceError || activeSpeakerId) && (
+          <span style={{ fontSize: 12 }}>{voiceError || (activeSpeakerId ? "Quelqu'un parle…" : hintText)}</span>
+        )}
       </section>
 
       {/* Overlays */}
       <SuitPicker open={suitPickerOpen} onChoose={onChooseSuit} />
       <PowerCardEffect type={powerEffect} />
-      <EmoteBubble
-        emote={activeEmote?.emote}
-        senderName={activeEmote?.senderName}
-        onDone={onClearEmote}
-      />
-
       <ConfirmModal
         open={confirmQuit}
         title="Quitter la partie ?"

@@ -25,9 +25,8 @@ export async function connectSocket() {
     try {
       let res = await fetch("/api/game/token");
       if (res.status === 401) {
-        const savedName = typeof window !== "undefined" ? localStorage.getItem("check_guest_name") || "" : "";
-        const qs = savedName ? `&name=${encodeURIComponent(savedName)}` : "";
-        res = await fetch(`/api/game/token?guest=1${qs}`);
+        connectPromise = null;
+        throw new Error("Authentication required");
       }
       if (res.ok) {
         const data = await res.json();
@@ -35,7 +34,7 @@ export async function connectSocket() {
         currentUserId = data.id;
       }
     } catch {
-      // fallback without token
+      return null;
     }
 
     if (!socket) {

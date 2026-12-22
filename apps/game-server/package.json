@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@check/game-engine": "1.0.0",
+    "@prisma/client": "^5.22.0",
     "jsonwebtoken": "^9.0.2",
     "socket.io": "^4.8.1"
   }

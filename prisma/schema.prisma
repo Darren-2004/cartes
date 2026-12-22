@@ -64,6 +64,7 @@ model UserStats {
   cardsPlayed Int @default(0)
   cardsDrawn Int @default(0)
   bestCombo Int @default(0)
+  points Int @default(0)
   updatedAt DateTime @updatedAt
 }
 model Achievement {

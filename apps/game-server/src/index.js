@@ -3,13 +3,66 @@ import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import { acceptAttack, announceLastCard, catchMissedAnnouncement, drawCard, getPlayableCards, passTurn, playCards } from "@check/game-engine";
 import { createMatch, onRoundEnd, startNextRound } from "@check/game-engine/match";
+import { PrismaClient } from "@prisma/client";
+import { ACHIEVEMENT_DEFINITIONS, evaluateAchievements } from "./achievements.js";
 
 const PORT = Number(process.env.PORT || 4000);
 const SECRET = process.env.GAME_SERVER_JWT_SECRET || process.env.NEXTAUTH_SECRET || "development-only-secret-change-me";
 const CORS_ORIGIN = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((s) => s.trim()) : null;
 const rooms = new Map();
 const timers = new Map();
+const prisma = process.env.DATABASE_URL ? new PrismaClient() : null;
 // "spectator:join" is triggered server-side for eliminated players.
+
+async function persistRound(room, state, res) {
+  if (!prisma) return;
+  const roundWinnerIndex = state.finishOrder?.[0];
+  const roundWinnerId = roundWinnerIndex >= 0 ? state.players?.[roundWinnerIndex]?.id : null;
+  for (let i = 0; i < room.players.length; i += 1) {
+    const player = room.players[i];
+    const stateIndex = state.players?.findIndex((p) => p.id === player.id) ?? -1;
+    if (stateIndex < 0) continue;
+    const stats = state.playerStats?.[stateIndex] || { cardsPlayed: 0, cardsDrawn: 0, bestCombo: 0 };
+    const wonRound = state.players[stateIndex]?.id === roundWinnerId;
+    const wonMatch = res.matchOver && room.match?.matchWinnerId === player.id;
+    const points = (wonRound ? 10 : 0) + (wonMatch ? 100 : 0);
+    const opponents = room.players.filter((p) => p.id !== player.id).map((p) => p.name).join(", ");
+    try {
+      await prisma.userStats.upsert({
+        where: { userId: player.id },
+        update: {
+          roundsPlayed: { increment: 1 },
+          roundsWon: { increment: wonRound ? 1 : 0 },
+          matchesPlayed: { increment: res.matchOver ? 1 : 0 },
+          matchesWon: { increment: wonMatch ? 1 : 0 },
+          cardsPlayed: { increment: stats.cardsPlayed },
+          cardsDrawn: { increment: stats.cardsDrawn },
+          bestCombo: Math.max(0, stats.bestCombo),
+          points: { increment: points },
+        },
+        create: { userId: player.id, roundsPlayed: 1, roundsWon: wonRound ? 1 : 0, matchesPlayed: res.matchOver ? 1 : 0, matchesWon: wonMatch ? 1 : 0, cardsPlayed: stats.cardsPlayed, cardsDrawn: stats.cardsDrawn, bestCombo: stats.bestCombo, points },
+      });
+      await prisma.gameHistoryEntry.create({
+        data: { userId: player.id, roomCode: room.code, won: Boolean(wonMatch || wonRound), cardsPlayed: stats.cardsPlayed, cardsDrawn: stats.cardsDrawn, bestCombo: stats.bestCombo, opponentNames: opponents },
+      });
+      for (const code of evaluateAchievements(state, stateIndex)) {
+        const definition = ACHIEVEMENT_DEFINITIONS.find((d) => d.code === code);
+        await prisma.achievement.upsert({
+          where: { code },
+          update: {},
+          create: { code, label: definition?.label || code, description: definition?.description || code },
+        });
+        await prisma.userAchievement.upsert({
+          where: { userId_achievementCode: { userId: player.id, achievementCode: code } },
+          update: {},
+          create: { userId: player.id, achievementCode: code },
+        });
+      }
+    } catch (error) {
+      console.error("Failed to persist round", player.id, error?.message || error);
+    }
+  }
+}
 
 function roomCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -81,6 +134,7 @@ function handleMaybeRoundEnd(io, room) {
     cumulativeScores: room.match.cumulativeScores,
     eliminated: room.match.eliminated,
   });
+  void persistRound(room, state, res);
 }
 
 function scheduleTimer(io, room) {
@@ -119,10 +173,20 @@ io.use((socket,next) => {
 
 io.on("connection",socket => {
   const userId = socket.data.user.sub;
+  socket.on("friends:status",(payload={},ack=()=>{})=>{
+    const ids=Array.isArray(payload.userIds)?payload.userIds:[];
+    const statuses=Object.fromEntries(ids.map(id=>{
+      let roomCode=null;
+      for(const room of rooms.values()) if(room.players.some(p=>p.id===id)){roomCode=room.code;break;}
+      return [id,{online:Boolean(roomCode),roomCode}];
+    }));
+    ack({ok:true,statuses});
+  });
   socket.on("room:create",(payload={},ack=()=>{}) => {
     const code = roomCode();
     const playerName = String(payload.name || "").trim().slice(0, 20) || socket.data.user.name || "Joueur";
-    const room = { code, visibility:payload.visibility || "private", hostId:userId, settings:{turnTimerSeconds:Number(payload.settings?.turnTimerSeconds ?? 30),sevenPenalty:Number(payload.settings?.sevenPenalty ?? 2),lionPenalty:Number(payload.settings?.lionPenalty ?? 4),attackStacking:payload.settings?.attackStacking !== false,twoWild:payload.settings?.twoWild !== false,bestOf:payload.settings?.bestOf || 3}, players:[{id:userId,name:playerName,avatar:socket.data.user.picture || null,seat:0,connected:true,socketId:socket.id,spectating:false}], currentRound:null, replayHistory:null };
+    const maxPlayers = Math.max(2, Math.min(8, Number(payload.maxPlayers ?? payload.settings?.maxPlayers ?? 4) || 4));
+    const room = { code, visibility:payload.visibility || "private", hostId:userId, settings:{turnTimerSeconds:Number(payload.settings?.turnTimerSeconds ?? 30),sevenPenalty:Number(payload.settings?.sevenPenalty ?? 2),lionPenalty:Number(payload.settings?.lionPenalty ?? 4),attackStacking:payload.settings?.attackStacking !== false,twoWild:payload.settings?.twoWild !== false,bestOf:payload.settings?.bestOf || 3,maxPlayers}, players:[{id:userId,name:playerName,avatar:socket.data.user.picture || null,seat:0,connected:true,socketId:socket.id,spectating:false}], currentRound:null, replayHistory:null };
     rooms.set(code,room); socket.join(code); ack({ok:true,code,myId:userId,room:publicRoom(room)});
   });
   socket.on("room:join",(payload={},ack=()=>{}) => {
@@ -131,7 +195,7 @@ io.on("connection",socket => {
     const playerName = String(payload.name || "").trim().slice(0, 20) || socket.data.user.name || "Joueur";
     let p = room.players.find(x => x.id === userId);
     if (!p) {
-      if (room.players.length >= 4) return ack({ok:false,error:"Room is full"});
+      if (room.players.length >= room.settings.maxPlayers) return ack({ok:false,error:"Room is full"});
       p = {id:userId,name:playerName,avatar:socket.data.user.picture || null,seat:room.players.length,connected:true,spectating:false};
       room.players.push(p);
     } else if (playerName) {
@@ -202,12 +266,30 @@ io.on("connection",socket => {
   socket.on("game:requestReplay",(payload={},ack=()=>{}) => {
     const room=rooms.get(String(payload.code||"").toUpperCase()); ack({ok:true,history:room?.replayHistory || room?.currentRound?.history || []});
   });
+  socket.on("voice:start",(payload={},ack=()=>{})=>{
+    const room=rooms.get(String(payload.code||"").toUpperCase()); if(!room)return ack({ok:false,error:"Room not found"});
+    if(room.activeSpeakerId && room.activeSpeakerId!==userId)return ack({ok:false,error:"Someone else is speaking"});
+    room.activeSpeakerId=userId;
+    clearTimeout(room.voiceTimer);
+    room.voiceTimer=setTimeout(()=>{room.activeSpeakerId=null;io.to(room.code).emit("voice:speaking",{playerId:userId,speaking:false});},10000);
+    io.to(room.code).emit("voice:speaking",{playerId:userId,speaking:true});
+    ack({ok:true});
+  });
+  socket.on("voice:chunk",(payload={})=>{
+    const room=rooms.get(String(payload.code||"").toUpperCase()); if(!room || room.activeSpeakerId!==userId)return;
+    socket.to(room.code).emit("voice:chunk",{playerId:userId,chunk:payload.chunk,mimeType:payload.mimeType || "audio/webm"});
+  });
+  socket.on("voice:stop",(payload={},ack=()=>{})=>{
+    const room=rooms.get(String(payload.code||"").toUpperCase()); if(!room)return ack&&ack({ok:false,error:"Room not found"});
+    if(room.activeSpeakerId===userId){clearTimeout(room.voiceTimer);room.voiceTimer=null;room.activeSpeakerId=null;io.to(room.code).emit("voice:speaking",{playerId:userId,speaking:false});}
+    ack&&ack({ok:true});
+  });
   socket.on("game:rematch",(payload={},ack=()=>{}) => {
     const room=rooms.get(String(payload.code||"").toUpperCase()); if(!room||room.hostId!==userId)return ack({ok:false,error:"Only the host can start"});
     const code=roomCode(); const rematch={...room,code,hostId:room.hostId,players:room.players.map(p=>({...p,socketId:null,connected:false,spectating:false})),currentRound:null,replayHistory:null};
     rooms.set(code,rematch); io.to(room.code).emit("game:rematchReady",{newCode:code}); ack({ok:true,newCode:code});
   });
-  socket.on("disconnect",()=>{ for(const room of rooms.values()){ const p=room.players.find(x=>x.socketId===socket.id); if(p){p.connected=false;p.socketId=null;emitRoom(io,room);} } });
+  socket.on("disconnect",()=>{ for(const room of rooms.values()){ const p=room.players.find(x=>x.socketId===socket.id); if(p){p.connected=false;p.socketId=null;emitRoom(io,room);} if(room.activeSpeakerId===userId){clearTimeout(room.voiceTimer);room.activeSpeakerId=null;io.to(room.code).emit("voice:speaking",{playerId:userId,speaking:false});} } });
 });
 
 httpServer.listen(PORT, "0.0.0.0", () => console.log(`Check game server listening on http://0.0.0.0:${PORT}`));

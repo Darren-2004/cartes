@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {startGame,canPlayCard,playCards,announceLastCard,catchMissedAnnouncement} from "../src/engine.js";
+import {startGame,canPlayCard,playCards,announceLastCard,catchMissedAnnouncement,replenishStock} from "../src/engine.js";
 import {createMatch,startNextRound,onRoundEnd} from "../src/match.js";
 const c=(rank,suit,lionColor=null)=>({id:`${rank}-${suit||lionColor}`,rank,suit,lionColor});
 function state(hand,config={}){const s=startGame(["A","B","C","D"].map(id=>({id,name:id})),config,()=>.42);s.hands[0]=hand;s.referenceCard=c("9","hearts");s.requestedSuit="hearts";s.currentIndex=0;return s}
@@ -11,3 +11,5 @@ test("catchMissedAnnouncement pénalise seulement si le joueur ciblé a fini son
 test("un spectateur ne peut pas émettre game:play",()=>{const s=state([c("3","clubs")]);s.players[0].spectating=true;assert.equal(canPlayCard(s,0,s.hands[0][0]),false)});
 test("le match élimine un joueur par manche jusqu'à ce qu'il en reste deux",()=>{const p=["A","B","C","D"].map(id=>({id,name:id}));const m=createMatch(p,{bestOf:3});startNextRound(m,()=>.42);m.currentRound.finishOrder=[0,1,2,3];m.currentRound.hands=[[],[c("3","clubs")],[c("4","clubs")],[c("5","clubs")]];onRoundEnd(m,m.currentRound);assert.deepEqual(m.eliminated,["D"])});
 test("le match s'arrête dès qu'un joueur atteint Math.ceil(bestOf/2) manches gagnées",()=>{const p=["A","B","C","D"].map(id=>({id,name:id}));const m=createMatch(p,{bestOf:5});m.roundsWon.A=3;m.currentRound=startGame(p,m.config);m.currentRound.finishOrder=[0,1,2,3];onRoundEnd(m,m.currentRound);assert.equal(m.matchOver,true)});
+test("les lions rouges et noirs suivent la couleur demandée",()=>{const s=state([c("LION",null,"red"),c("LION",null,"black")]);assert.equal(canPlayCard(s,0,s.hands[0][0]),true);s.requestedSuit="clubs";assert.equal(canPlayCard(s,0,s.hands[0][0]),false);assert.equal(canPlayCard(s,0,s.hands[0][1]),true);s.freePlay=true;assert.equal(canPlayCard(s,0,s.hands[0][0]),true)});
+test("replenishStock recycle seulement une banque vide et conserve la carte de référence",()=>{const s=state([]);const reference=s.referenceCard;s.stock=[];s.discard=[c("3","clubs")];s.underCards=[c("2","hearts")];replenishStock(s);assert.equal(s.referenceCard,reference);assert.equal(s.stock.length,2);assert.deepEqual(s.discard,[]);assert.deepEqual(s.underCards,[])});

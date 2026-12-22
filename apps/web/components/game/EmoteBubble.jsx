@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 
-export default function EmoteBubble({ emote, senderName, onDone }) {
+export default function EmoteBubble({ emote, senderName, onDone, anchored = false }) {
   useEffect(() => {
     if (!emote) return;
     const t = setTimeout(() => onDone?.(), 2000);
@@ -12,8 +12,8 @@ export default function EmoteBubble({ emote, senderName, onDone }) {
   return (
     <div
       style={{
-        position: "fixed",
-        top: 96,
+        position: anchored ? "absolute" : "fixed",
+        top: anchored ? -38 : 96,
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: 92,

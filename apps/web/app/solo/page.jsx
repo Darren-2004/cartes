@@ -50,6 +50,8 @@ export default function SoloPage() {
   const [toastText, setToastText] = useState("");
   const [stockShake, setStockShake] = useState(false);
   const [activeEmote, setActiveEmote] = useState(null);
+  const [recommendedIds, setRecommendedIds] = useState([]);
+  const [hintText, setHintText] = useState("");
   const [roundSummary, setRoundSummary] = useState(null);
   const [replayOpen, setReplayOpen] = useState(false);
   const [turnDeadline, setTurnDeadline] = useState(null);
@@ -432,6 +434,18 @@ export default function SoloPage() {
         activeEmote={activeEmote}
         stockShake={stockShake}
         turnDeadline={turnDeadline}
+        recommendedIds={recommendedIds}
+        hintText={hintText}
+        onAdvice={() => {
+          const move = chooseAIMove(state, myIndex);
+          if (!move) {
+            setHintText("Aucune carte jouable : piochez.");
+            setRecommendedIds([]);
+          } else {
+            setRecommendedIds(move.indexes.map((index) => state.hands?.[myIndex]?.[index]?.id).filter(Boolean));
+            setHintText("Conseil : jouez la carte mise en évidence.");
+          }
+        }}
         onClearEmote={() => setActiveEmote(null)}
         onSelectCard={handleSelectCard}
         onClearSelection={() => setSelected([])}
