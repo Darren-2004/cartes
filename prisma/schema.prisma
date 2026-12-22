@@ -1,0 +1,105 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id String @id @default(cuid())
+  userId String
+  type String
+  provider String
+  providerAccountId String
+  refresh_token String?
+  access_token String?
+  expires_at Int?
+  token_type String?
+  scope String?
+  id_token String?
+  session_state String?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+}
+model Session {
+  id String @id @default(cuid())
+  sessionToken String @unique
+  userId String
+  expires DateTime
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+model VerificationToken {
+  identifier String
+  token String @unique
+  expires DateTime
+  @@unique([identifier, token])
+}
+
+model User {
+  id String @id @default(cuid())
+  name String?
+  email String? @unique
+  passwordHash String?
+  image String?
+  username String? @unique
+  createdAt DateTime @default(now())
+  accounts Account[]
+  sessions Session[]
+  stats UserStats?
+  achievements UserAchievement[]
+  friendshipsSent Friendship[] @relation("FriendshipRequester")
+  friendshipsReceived Friendship[] @relation("FriendshipAddressee")
+  gameHistories GameHistoryEntry[]
+}
+model UserStats {
+  id String @id @default(cuid())
+  userId String @unique
+  user User @relation(fields: [userId], references: [id])
+  matchesPlayed Int @default(0)
+  matchesWon Int @default(0)
+  roundsPlayed Int @default(0)
+  roundsWon Int @default(0)
+  cardsPlayed Int @default(0)
+  cardsDrawn Int @default(0)
+  bestCombo Int @default(0)
+  updatedAt DateTime @updatedAt
+}
+model Achievement {
+  code String @id
+  label String
+  description String
+  users UserAchievement[]
+}
+model UserAchievement {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  achievementCode String
+  achievement Achievement @relation(fields: [achievementCode], references: [code])
+  unlockedAt DateTime @default(now())
+  @@unique([userId, achievementCode])
+}
+model Friendship {
+  id String @id @default(cuid())
+  requesterId String
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id])
+  addresseeId String
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id])
+  status String @default("pending")
+  createdAt DateTime @default(now())
+  @@unique([requesterId, addresseeId])
+}
+model GameHistoryEntry {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id])
+  roomCode String
+  won Boolean
+  playedAt DateTime @default(now())
+  cardsPlayed Int
+  cardsDrawn Int
+  bestCombo Int
+  opponentNames String
+}

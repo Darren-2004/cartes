@@ -1,0 +1,14 @@
+{
+  "name": "@check/game-engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/engine.js",
+    "./match": "./src/match.js",
+    "./ai": "./src/ai.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

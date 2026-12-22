@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import fs from "node:fs";
+test("serveur expose les événements requis",()=>{const s=fs.readFileSync(new URL("../src/index.js",import.meta.url),"utf8");for(const e of ["room:create","room:join","room:start","game:play","game:draw","game:pass","game:acceptAttack","game:emote","game:announceLastCard","game:catchMissedAnnouncement","game:requestReplay","game:rematch","spectator:join"])assert.ok(s.includes(e),e)});

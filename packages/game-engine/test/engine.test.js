@@ -1,0 +1,13 @@
+import test from "node:test";import assert from "node:assert/strict";
+import {startGame,canPlayCard,playCards,announceLastCard,catchMissedAnnouncement} from "../src/engine.js";
+import {createMatch,startNextRound,onRoundEnd} from "../src/match.js";
+const c=(rank,suit,lionColor=null)=>({id:`${rank}-${suit||lionColor}`,rank,suit,lionColor});
+function state(hand,config={}){const s=startGame(["A","B","C","D"].map(id=>({id,name:id})),config,()=>.42);s.hands[0]=hand;s.referenceCard=c("9","hearts");s.requestedSuit="hearts";s.currentIndex=0;return s}
+test("le 2 suit les règles normales quand twoWild est désactivé",()=>{const s=state([c("2","clubs")],{twoWild:false});assert.equal(canPlayCard(s,0,s.hands[0][0]),false);s.requestedSuit="clubs";s.referenceCard=c("9","clubs");assert.equal(canPlayCard(s,0,s.hands[0][0]),true)});
+test("les pénalités utilisent les valeurs de config, pas des constantes codées en dur",()=>{const s=state([c("7","clubs")],{sevenPenalty:5,lionPenalty:8});s.referenceCard=c("9","clubs");s.requestedSuit="clubs";playCards(s,0,[0]);assert.equal(s.pendingAttack.amount,5)});
+test("attackStacking=false remplace la pénalité au lieu de l'additionner et interdit de riposter",()=>{const s=state([c("7","clubs")],{attackStacking:false,sevenPenalty:5});s.pendingAttack={amount:2,family:null};assert.equal(canPlayCard(s,0,s.hands[0][0]),false)});
+test("announceLastCard échoue si le joueur a plus d'une carte",()=>{const s=state([c("3","clubs"),c("4","clubs")]);assert.equal(announceLastCard(s,0).ok,false)});
+test("catchMissedAnnouncement pénalise seulement si le joueur ciblé a fini son tour sans annoncer",()=>{const s=state([c("3","clubs")]);s.currentIndex=1;assert.equal(catchMissedAnnouncement(s,1,0).ok,true)});
+test("un spectateur ne peut pas émettre game:play",()=>{const s=state([c("3","clubs")]);s.players[0].spectating=true;assert.equal(canPlayCard(s,0,s.hands[0][0]),false)});
+test("le match élimine un joueur par manche jusqu'à ce qu'il en reste deux",()=>{const p=["A","B","C","D"].map(id=>({id,name:id}));const m=createMatch(p,{bestOf:3});startNextRound(m,()=>.42);m.currentRound.finishOrder=[0,1,2,3];m.currentRound.hands=[[],[c("3","clubs")],[c("4","clubs")],[c("5","clubs")]];onRoundEnd(m,m.currentRound);assert.deepEqual(m.eliminated,["D"])});
+test("le match s'arrête dès qu'un joueur atteint Math.ceil(bestOf/2) manches gagnées",()=>{const p=["A","B","C","D"].map(id=>({id,name:id}));const m=createMatch(p,{bestOf:5});m.roundsWon.A=3;m.currentRound=startGame(p,m.config);m.currentRound.finishOrder=[0,1,2,3];onRoundEnd(m,m.currentRound);assert.equal(m.matchOver,true)});

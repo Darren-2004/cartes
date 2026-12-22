@@ -1,0 +1,1 @@
+export default function PowerCardEffect({type}){if(!type)return null;return <div style={{position:"fixed",inset:0,pointerEvents:"none",zIndex:90,display:"grid",placeItems:"center",background:type==="lion-red"?"rgba(171,62,55,.25)":type==="lion-black"?"rgba(28,42,35,.35)": "transparent"}}>{type==="ace"? "⛔":type==="seven"?"+2":""}</div>}

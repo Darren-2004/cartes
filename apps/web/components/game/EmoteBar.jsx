@@ -1,0 +1,1 @@
+export default function EmoteBar({onEmote}){return <div style={{display:"flex",gap:4}}>{["😂","😤","🔥","👍"].map(e=><button key={e} onClick={()=>onEmote(e)} style={{width:36,height:36}}>{e}</button>)}</div>}

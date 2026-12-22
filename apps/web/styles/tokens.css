@@ -1,0 +1,13 @@
+:root {
+  --color-bg-deep:#10251e;--color-bg-mid:#20513d;--color-surface:#fffcf4;--color-surface-raised:#fff8ea;
+  --color-ink:#1c2a23;--color-ink-muted:#747a70;--color-cream:#f8f3e7;--color-gold:#d6aa59;
+  --color-gold-light:#f0d49a;--color-red:#ab3e37;--color-red-dark:#8a2f2a;--color-line:#e2dfd4;
+  --font-display:"Fraunces",Georgia,serif;--font-body:"DM Sans","Segoe UI",sans-serif;
+  --fs-hero:clamp(48px,8vw,96px);--fs-h1:32px;--fs-h2:24px;--fs-body:16px;--fs-label:13px;
+  --fs-card-rank:.95rem;--fs-card-suit:1.4rem;--radius-card:7px;--radius-panel:12px;--radius-button:8px;
+  --shadow-card:0 3px 7px rgba(0,0,0,.35);--shadow-panel:0 18px 48px rgba(27,38,29,.12);
+  --space-xs:4px;--space-sm:8px;--space-md:16px;--space-lg:24px;--space-xl:40px;
+  --duration-deal:420ms;--duration-play:260ms;--duration-draw:300ms;--duration-power-flash:480ms;
+  --ease-standard:cubic-bezier(.4,0,.2,1);--ease-bounce:cubic-bezier(.34,1.56,.64,1);--touch-target-min:44px;
+}
+:root[data-theme="dark"]{--color-bg-deep:#0c1e17;--color-surface:#1a2821;--color-surface-raised:#203229;--color-ink:#f3efe2;--color-ink-muted:#b7bdb2;--color-red:#ee8b7e;--color-line:#34443b}

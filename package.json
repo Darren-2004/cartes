@@ -1,0 +1,16 @@
+{
+  "name": "check-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "dev:web": "npm run dev --workspace=@check/web",
+    "dev:server": "npm run dev --workspace=@check/game-server",
+    "build": "npm run build --workspaces --if-present"
+  }
+}
