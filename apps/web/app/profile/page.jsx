@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { signIn, signOut } from "next-auth/react";
 import NavBar from "../../components/layout/NavBar";
 import StatCard from "../../components/layout/StatCard";
@@ -9,7 +8,6 @@ import AchievementBadge from "../../components/layout/AchievementBadge";
 const AVATAR_PRESETS = ["🦁", "🃏", "👑", "🔥", "♠️", "♥️", "♦️", "♣️"];
 
 export default function ProfilePage() {
-  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
   const [stats, setStats] = useState(null);
@@ -103,7 +101,7 @@ export default function ProfilePage() {
       if (res?.error) {
         setAuthError("Email ou mot de passe incorrect.");
       } else {
-        const callbackUrl = searchParams.get("callbackUrl");
+        const callbackUrl = new URLSearchParams(window.location.search).get("callbackUrl");
         if (callbackUrl?.startsWith("/")) {
           window.location.assign(callbackUrl);
         } else {
